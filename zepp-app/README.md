@@ -1,31 +1,63 @@
-# ⚡ Lucius Watch (Zepp OS 4.x — Amazfit Bip 6)
+# ⚡ Lucius Watch (Zepp OS 4.x Companion)
 
-Minimal, on-demand **Zepp OS 4.x** companion Mini Program for **Amazfit Bip 6** (`390×450`, API Level 4.0–4.2) that lets you browse and execute your whitelisted **Lucius** shell commands right from your wrist over your trusted local LAN.
+[![Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/ar3ac)
+![Zepp OS](https://img.shields.io/badge/Zepp%20OS-4.0%2B-00C896)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
----
-
-## Features
-
-- **Zero Background Battery Drain**: 100% on-demand (no background services or alarms).
-- **Dynamic Command List + Instant Cache**: Loads your enabled commands from `GET /api/commands` in your exact custom order and caches them locally (`@zos/storage`) for instant startup.
-- **Accidental-Tap Protection**: Commands marked `"confirm": true` in Lucius open a native confirmation modal (`createModal`) before execution.
-- **Live Output & Haptic Feedback**: Dedicated execution screen showing exit code, compact output tail, vibration feedback, and a **Run Again** button.
-- **LAN HTTP Ready**: Built for trusted local networks (e.g. `http://192.168.1.84:8000`) with full HTTPS support as well.
-- **In-App Zepp Settings + i18n**: Configure server URL and PIN / API Token inside the official Zepp mobile app with a **Test Connection** button, localized in **English (`en-US`)** and **Italian (`it-IT`)**.
+Minimal, on-demand **Zepp OS 4.x** companion Mini Program for **Amazfit** smartwatches (**Square & Round** screens — tested live on **Amazfit Bip 6** over local LAN HTTP). Browse and execute your whitelisted **Lucius** shell commands right from your wrist — no cloud, no SSH, zero background battery drain.
 
 ---
 
-## Quick Sideload Setup
+## ✨ Features
 
-1. Ensure your Lucius server is updated to include `/api/commands` and `/api/run/{command}` (`sudo /opt/lucius/update.sh`).
-2. Enable **Developer Mode** in the official Zepp mobile app (*Profile → Settings → About → tap Zepp logo 7 times*).
+- **Adaptive Square & Round UI**: Responsive dark AMOLED layout supporting both square (`390×450`, e.g. Amazfit Bip 6 / Active) and round (`480×480`, e.g. Amazfit Balance / T-Rex 3 / Active 2) Zepp OS 4.x smartwatches.
+- **Zero Background Battery Drain**: 100% on-demand — no alarms, no background services running when closed.
+- **Dynamic Command List + Instant Cache**: Fetches your enabled commands from `GET /api/commands` in your exact custom order and caches them locally (`@zos/storage`) for instant startup.
+- **Accidental-Tap Protection**: Commands marked `"confirm": true` in Lucius automatically trigger a native watch confirmation modal (`createModal`) before execution.
+- **Live Output & Haptic Feedback**: Dedicated execution screen displaying exit code, compact output tail, vibration feedback, and a **Run Again** button.
+- **Trusted LAN HTTP Ready**: Works out of the box over local Wi-Fi HTTP (`http://<server-ip>:8000`) as well as HTTPS behind a reverse proxy.
+- **In-App Zepp Settings & i18n**: Configure server URL and PIN / API Token inside the official Zepp mobile app with a **Test Connection** button. Ships with **English (`en-US`, default)** and **Italian (`it-IT`)** localizations.
+
+---
+
+## 🚀 Quick Sideload Setup
+
+1. Make sure your Lucius server is up to date (`sudo /opt/lucius/update.sh`) so `/api/commands` and `/api/run/{command}` are active.
+2. Enable **Developer Mode** in the official Zepp mobile app (*Profile → Settings → About → tap the Zepp logo 7 times*).
 3. Build and preview from your computer:
    ```bash
    cd zepp-app
    npm install
    npm run login    # Sign in with your Zepp Developer account
-   npm run preview  # Generates a QR code in the terminal
+   npm run preview  # Compiles and renders a QR code in the terminal
    ```
-4. In the Zepp app, go to **Profile → Amazfit Bip 6 → Developer Mode → Scan** and scan the QR code.
+4. In the Zepp app, go to **Profile → [Your Watch] → Developer Mode → Scan** and scan the QR code.
 5. Open **Lucius → Settings** inside the Zepp app, enter your LAN URL (e.g. `http://192.168.1.84:8000`) and your `LUCIUS_PIN` (or `LUCIUS_API_TOKEN`), and tap **Test Connection**.
-6. Launch **Lucius** on your Amazfit Bip 6 and tap any command!
+6. Open **Lucius** on your watch and tap any command!
+
+---
+
+## 📁 Structure
+
+```text
+zepp-app/
+├── app.json               # Zepp OS v3 multi-device manifest (Square + Round, API 4.0+)
+├── app.js                 # ZML BaseApp entry
+├── page/
+│   ├── index.js           # Scrollable command list with cache & native confirmation modal
+│   ├── result.js          # Execution view with exit code, output tail & vibration feedback
+│   └── i18n/              # en-US & it-IT watch UI translations
+├── app-side/
+│   └── index.js           # Zepp phone-side service bridging BLE <-> Lucius REST API
+├── setting/
+│   ├── index.js           # Configuration & Test Connection UI inside the Zepp app
+│   └── i18n/              # en-US & it-IT phone settings translations
+├── utils/
+│   ├── cache.js           # Local command cache (@zos/storage)
+│   └── layout.js          # Responsive Square / Round coordinate helper (@zos/device)
+└── assets/                # Adaptive watch icons (common.s & common.r)
+```
+
+---
+
+Back to the main [Lucius README](../README.md).

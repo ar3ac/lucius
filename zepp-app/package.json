@@ -1,7 +1,7 @@
 {
   "name": "lucius-zepp",
-  "version": "0.1.0",
-  "description": "Zepp OS 4.x companion mini-app for Amazfit Bip 6 to browse and trigger Lucius shell commands from your wrist over LAN HTTP/HTTPS.",
+  "version": "0.2.0",
+  "description": "Zepp OS 4.x companion mini-app (Square & Round watches) to browse and trigger Lucius shell commands from your wrist over LAN HTTP/HTTPS.",
   "private": true,
   "scripts": {
     "build": "zeus build",

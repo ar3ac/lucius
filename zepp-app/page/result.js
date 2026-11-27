@@ -3,6 +3,7 @@ import { getText } from '@zos/i18n'
 import { back } from '@zos/router'
 import { Vibrator } from '@zos/sensor'
 import { BasePage } from '@zeppos/zml/base-page'
+import { getLayout } from '../utils/layout'
 
 const COLORS = {
   BG: 0x0b0f17,
@@ -23,11 +24,13 @@ Page(
     state: {
       commandName: '',
       isRunning: false,
+      layout: null,
       vibrator: null,
       widgets: {},
     },
 
     onInit(params) {
+      this.state.layout = getLayout()
       try {
         const parsed = typeof params === 'string' ? JSON.parse(params) : params
         this.state.commandName = (parsed && parsed.name) || ''
@@ -38,21 +41,24 @@ Page(
     },
 
     build() {
+      const L = this.state.layout
+      const ui = L.result
+
       // Full-screen background
       hmUI.createWidget(hmUI.widget.FILL_RECT, {
         x: 0,
         y: 0,
-        w: 390,
-        h: 450,
+        w: L.width,
+        h: L.height,
         color: COLORS.BG,
       })
 
       // Command title
       hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 20,
-        y: 16,
-        w: 350,
-        h: 40,
+        x: ui.titleX,
+        y: ui.titleY,
+        w: ui.titleW,
+        h: ui.titleH,
         text: `⚡ ${this.state.commandName}`,
         text_size: 26,
         color: COLORS.ACCENT,
@@ -63,10 +69,10 @@ Page(
 
       // Status line
       this.state.widgets.statusText = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 20,
-        y: 62,
-        w: 350,
-        h: 34,
+        x: ui.statusX,
+        y: ui.statusY,
+        w: ui.statusW,
+        h: ui.statusH,
         text: getText('running'),
         text_size: 22,
         color: COLORS.ACCENT,
@@ -76,19 +82,19 @@ Page(
 
       // Output card
       hmUI.createWidget(hmUI.widget.FILL_RECT, {
-        x: 18,
-        y: 104,
-        w: 354,
-        h: 254,
+        x: ui.cardX,
+        y: ui.cardY,
+        w: ui.cardW,
+        h: ui.cardH,
         radius: 20,
         color: COLORS.CARD,
       })
 
       this.state.widgets.outputText = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 30,
-        y: 116,
-        w: 330,
-        h: 230,
+        x: ui.cardX + 12,
+        y: ui.cardY + 12,
+        w: ui.cardW - 24,
+        h: ui.cardH - 24,
         text: getText('waitingOutput'),
         text_size: 19,
         color: COLORS.TEXT_PRIMARY,
@@ -98,16 +104,17 @@ Page(
       })
 
       // Bottom buttons: Back + Run Again
+      const btnRadius = Math.floor(ui.btnH / 2)
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 18,
-        y: 372,
-        w: 168,
-        h: 58,
-        radius: 29,
+        x: ui.leftBtnX,
+        y: ui.btnY,
+        w: ui.btnW,
+        h: ui.btnH,
+        radius: btnRadius,
         normal_color: COLORS.BTN_BACK,
         press_color: COLORS.BTN_BACK_PRESS,
         color: COLORS.TEXT_PRIMARY,
-        text_size: 22,
+        text_size: 21,
         text: getText('back'),
         click_func: () => {
           back()
@@ -115,15 +122,15 @@ Page(
       })
 
       this.state.widgets.rerunBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 204,
-        y: 372,
-        w: 168,
-        h: 58,
-        radius: 29,
+        x: ui.rightBtnX,
+        y: ui.btnY,
+        w: ui.btnW,
+        h: ui.btnH,
+        radius: btnRadius,
         normal_color: COLORS.BTN_RUN,
         press_color: COLORS.BTN_RUN_PRESS,
         color: COLORS.TEXT_PRIMARY,
-        text_size: 22,
+        text_size: 21,
         text: getText('runAgain'),
         click_func: () => {
           this.executeCommand()
@@ -178,7 +185,6 @@ Page(
             color: ok ? COLORS.TEXT_OK : COLORS.TEXT_ERR,
           })
 
-          // Show the tail of output cleanly inside the 330x230 watch viewport
           const trimmed = `${rawOutput}`.trim()
           const displayOut = trimmed.length > 360 ? `…${trimmed.slice(-360)}` : trimmed
           this.state.widgets.outputText.setProperty(

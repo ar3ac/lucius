@@ -5,12 +5,12 @@
     "appName": "Lucius",
     "appType": "app",
     "version": {
-      "code": 1,
-      "name": "0.1.0"
+      "code": 2,
+      "name": "0.2.0"
     },
     "icon": "icon.png",
     "vender": "ar3ac",
-    "description": "Trigger your whitelisted Lucius shell commands from your Amazfit Bip 6 wrist"
+    "description": "Trigger your whitelisted Lucius shell commands from your Zepp OS smartwatch"
   },
   "permissions": [
     "data:os.device.info",
@@ -25,7 +25,7 @@
   },
   "debug": false,
   "targets": {
-    "bip6": {
+    "common": {
       "module": {
         "page": {
           "pages": [
@@ -42,19 +42,14 @@
       },
       "platforms": [
         {
-          "name": "Pamir",
-          "deviceSource": 9765120
+          "st": "s",
+          "dw": 390
         },
         {
-          "name": "PamirW",
-          "deviceSource": 9765121
-        },
-        {
-          "name": "PamirW64",
-          "deviceSource": 10158337
+          "st": "r",
+          "dw": 480
         }
-      ],
-      "designWidth": 390
+      ]
     }
   },
   "i18n": {

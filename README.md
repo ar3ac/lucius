@@ -4,12 +4,13 @@
 
 ### Your shell commands, one tap away.
 
-**Lucius is a self-hosted web dashboard that lets you run your custom shell commands on any Linux machine — directly from your phone or browser. No SSH. No terminal. Just tap.**
+**Lucius is a self-hosted web dashboard that lets you run your custom shell commands on any Linux machine — directly from your phone, browser, or Amazfit smartwatch. No SSH. No terminal. Just tap.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/ar3ac)
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=FastAPI&logoColor=white)
+![Zepp OS](https://img.shields.io/badge/Zepp%20OS-4.0%2B-00C896)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
 
 </div>
@@ -50,7 +51,8 @@ You have a Raspberry Pi, a home server, or a VPS. You need to restart a service,
 - ⚡ **Real-time execution (WebSockets)** — stream command output line-by-line as it happens, exactly like a real terminal
 - 📖 **Execution History & Logs** — keep track of who ran what and when, with a dedicated `/logs` page showing the last 50 commands and their output
 - 🛡️ **Secure by design** — PIN auth + strict command whitelist (no shell injection possible)
-- 🔌 **Lightweight REST API** — minimal JSON endpoints (`GET /api/commands`, `POST /api/run/{command}`) originally added to power a **Zepp OS smartwatch companion app**, and intentionally kept generic for webhooks, Home Assistant, scripts, and other external integrations
+- 🔌 **Lightweight REST API** — two minimal JSON endpoints (`GET /api/commands`, `POST /api/run/{command}`) for external triggers, webhooks, Home Assistant, and scripts
+- ⌚ **Optional Smartwatch Companion (`zepp-app/`)** — native **Zepp OS 4.x** app for Amazfit watches (Square & Round, tested on Amazfit Bip 6) to launch commands right from your wrist over LAN HTTP, with zero extra dependencies on the server
 - ⚙️ **Web-based management** — add, edit, delete, and reorder commands from the UI, no config files to edit
 - ↕️ **Custom command ordering** — reorder commands via drag-and-drop or one-tap Up/Down arrows to prioritize your most frequent actions
 - 🖥️ **Custom server name** — label each machine so you always know what you're controlling
@@ -137,9 +139,21 @@ curl -X POST -H "Authorization: Bearer YOUR_TOKEN_OR_PIN" \
   http://<your-server-ip>:8000/api/run/uptime
 ```
 
-### ⌚ Zepp OS Companion App (`zepp-app/`)
+---
 
-A lightweight, on-demand **Zepp OS 4.x** companion mini-app for **Amazfit Bip 6** is included in [`zepp-app/`](zepp-app/README.md). It lists your enabled commands dynamically, respects `confirm: true` via a native watch confirmation modal, and shows command exit status and output directly on your wrist.
+## ⌚ Watch Companion (Zepp OS 4.x — Optional)
+
+Want to trigger your server commands without even pulling out your phone?
+
+Lucius ships with an optional, 100% isolated **Zepp OS 4.x** companion app inside [`zepp-app/`](zepp-app/README.md) — zero Node/JS dependencies are ever installed on your Linux server.
+
+- **Adaptive UI** for both **Square** (e.g. Amazfit Bip 6, Active) and **Round** (e.g. Amazfit Balance, T-Rex 3, Active 2) Zepp OS 4.x watches
+- **Dynamic command sync + local cache**: automatically reflects the exact enabled commands and custom order from your Lucius dashboard
+- **Native confirmation modal**: commands flagged with `confirm: true` ask for confirmation on the wrist before running
+- **Compact output & haptic feedback**: vibrates when finished and displays exit code + output tail
+- **LAN HTTP ready** & **i18n (`en-US` / `it-IT`)**
+
+👉 See [`zepp-app/README.md`](zepp-app/README.md) for the 2-minute sideload guide via Zepp Developer Mode.
 
 ---
 
@@ -191,6 +205,7 @@ lucius/
 │   └── login.html
 ├── static/
 │   └── style.css           # Full design system (light + dark mode)
+├── zepp-app/               # Optional Zepp OS 4.x smartwatch companion (Square & Round)
 ├── lucius.service          # systemd service template
 ├── install.sh              # Universal installer
 ├── update.sh               # Safe updater (preserves your config)

@@ -4,6 +4,7 @@ import { push } from '@zos/router'
 import { createModal, MODAL_CONFIRM } from '@zos/interaction'
 import { BasePage } from '@zeppos/zml/base-page'
 import { loadCachedCommands, saveCachedCommands } from '../utils/cache'
+import { getLayout } from '../utils/layout'
 
 const COLORS = {
   BG: 0x0b0f17,
@@ -25,46 +26,51 @@ Page(
       serverName: 'Lucius',
       commands: [],
       isLoading: false,
+      layout: null,
       widgets: {},
     },
 
     onInit() {
+      this.state.layout = getLayout()
       const cached = loadCachedCommands()
       this.state.serverName = cached.serverName
       this.state.commands = cached.commands
     },
 
     build() {
+      const L = this.state.layout
+      const ui = L.index
+
       // Full-screen AMOLED background
       hmUI.createWidget(hmUI.widget.FILL_RECT, {
         x: 0,
         y: 0,
-        w: 390,
-        h: 450,
+        w: L.width,
+        h: L.height,
         color: COLORS.BG,
       })
 
       // Server name title
       this.state.widgets.titleText = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 20,
-        y: 16,
-        w: 274,
-        h: 44,
+        x: ui.titleX,
+        y: ui.titleY,
+        w: ui.titleW,
+        h: ui.titleH,
         text: `⚡ ${this.state.serverName}`,
         text_size: 28,
         color: COLORS.HEADER_ACCENT,
-        align_h: hmUI.align.LEFT,
+        align_h: ui.titleCentered ? hmUI.align.CENTER_H : hmUI.align.LEFT,
         align_v: hmUI.align.CENTER_V,
         text_style: hmUI.text_style.ELLIPSIS,
       })
 
       // Refresh button
       this.state.widgets.refreshBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 304,
-        y: 16,
-        w: 66,
-        h: 44,
-        radius: 22,
+        x: ui.refreshX,
+        y: ui.refreshY,
+        w: ui.refreshW,
+        h: ui.refreshH,
+        radius: Math.floor(ui.refreshH / 2),
         normal_color: COLORS.BTN_REFRESH,
         press_color: COLORS.BTN_REFRESH_PRESS,
         color: COLORS.TEXT_PRIMARY,
@@ -77,10 +83,10 @@ Page(
 
       // Status / subtitle line
       this.state.widgets.statusText = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 20,
-        y: 66,
-        w: 350,
-        h: 28,
+        x: ui.statusX,
+        y: ui.statusY,
+        w: ui.statusW,
+        h: ui.statusH,
         text: getText('loading'),
         text_size: 19,
         color: COLORS.TEXT_SECONDARY,
@@ -91,10 +97,10 @@ Page(
 
       // Empty state message (hidden when commands exist)
       this.state.widgets.emptyText = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 28,
-        y: 160,
-        w: 334,
-        h: 160,
+        x: ui.emptyX,
+        y: ui.emptyY,
+        w: ui.emptyW,
+        h: ui.emptyH,
         text: '',
         text_size: 22,
         color: COLORS.TEXT_SECONDARY,
@@ -155,11 +161,15 @@ Page(
         return
       }
 
+      const ui = this.state.layout.index
+      const labelW = Math.max(120, ui.listW - 98)
+      const chevronX = ui.listW - 38
+
       this.state.widgets.scrollList = hmUI.createWidget(hmUI.widget.SCROLL_LIST, {
-        x: 20,
-        y: 102,
-        w: 350,
-        h: 336,
+        x: ui.listX,
+        y: ui.listY,
+        w: ui.listW,
+        h: ui.listH,
         item_space: 12,
         item_config: [
           {
@@ -182,7 +192,7 @@ Page(
               {
                 x: 56,
                 y: 0,
-                w: 252,
+                w: labelW,
                 h: 76,
                 key: 'label',
                 color: COLORS.TEXT_PRIMARY,
@@ -192,7 +202,7 @@ Page(
                 text_style: hmUI.text_style.ELLIPSIS,
               },
               {
-                x: 312,
+                x: chevronX,
                 y: 0,
                 w: 28,
                 h: 76,
@@ -225,7 +235,7 @@ Page(
               {
                 x: 56,
                 y: 0,
-                w: 252,
+                w: labelW,
                 h: 76,
                 key: 'label',
                 color: COLORS.TEXT_CONFIRM,
@@ -235,7 +245,7 @@ Page(
                 text_style: hmUI.text_style.ELLIPSIS,
               },
               {
-                x: 312,
+                x: chevronX,
                 y: 0,
                 w: 28,
                 h: 76,
