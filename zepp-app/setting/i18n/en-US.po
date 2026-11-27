@@ -1,0 +1,23 @@
+msgid "serverSection"
+msgstr "Lucius Server (LAN)"
+
+msgid "serverUrlLabel"
+msgstr "Server URL"
+
+msgid "tokenLabel"
+msgstr "PIN or API Token"
+
+msgid "tokenPlaceholder"
+msgstr "Enter LUCIUS_PIN or LUCIUS_API_TOKEN"
+
+msgid "testConnection"
+msgstr "Test Connection"
+
+msgid "activitySection"
+msgstr "Last Activity"
+
+msgid "noActivityYet"
+msgstr "No command executed yet."
+
+msgid "lanHint"
+msgstr "Designed for trusted local networks (e.g. http://192.168.1.84:8000). Make sure your phone is connected to the same Wi-Fi LAN."

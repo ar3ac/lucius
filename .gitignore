@@ -7,3 +7,5 @@ todo.md
 TODO.md
 commands.json
 settings.json
+zepp-app/node_modules/
+zepp-app/dist/

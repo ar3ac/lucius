@@ -137,6 +137,10 @@ curl -X POST -H "Authorization: Bearer YOUR_TOKEN_OR_PIN" \
   http://<your-server-ip>:8000/api/run/uptime
 ```
 
+### ⌚ Zepp OS Companion App (`zepp-app/`)
+
+A lightweight, on-demand **Zepp OS 4.x** companion mini-app for **Amazfit Bip 6** is included in [`zepp-app/`](zepp-app/README.md). It lists your enabled commands dynamically, respects `confirm: true` via a native watch confirmation modal, and shows command exit status and output directly on your wrist.
+
 ---
 
 ## 🔄 Updating

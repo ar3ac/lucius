@@ -1,0 +1,50 @@
+msgid "loading"
+msgstr "Aggiornamento..."
+
+msgid "fetchError"
+msgstr "Errore connessione"
+
+msgid "configureInZepp"
+msgstr "Configura in Zepp"
+
+msgid "configureHint"
+msgstr "Apri Zepp > Lucius > Impostazioni e inserisci URL LAN e PIN."
+
+msgid "noCommands"
+msgstr "Nessun comando attivo"
+
+msgid "commandsCount"
+msgstr "comandi"
+
+msgid "phoneOffline"
+msgstr "Telefono offline"
+
+msgid "cached"
+msgstr "cache"
+
+msgid "confirmPrefix"
+msgstr "Eseguire comando"
+
+msgid "running"
+msgstr "In esecuzione..."
+
+msgid "waitingOutput"
+msgstr "Esecuzione sul server..."
+
+msgid "back"
+msgstr "Indietro"
+
+msgid "runAgain"
+msgstr "Riesegui"
+
+msgid "done"
+msgstr "Fatto"
+
+msgid "failed"
+msgstr "Errore"
+
+msgid "noOutput"
+msgstr "(nessun output)"
+
+msgid "runFailed"
+msgstr "Esecuzione fallita"

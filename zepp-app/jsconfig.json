@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "node",
+    "checkJs": false
+  },
+  "include": [
+    "app.js",
+    "page/**/*.js",
+    "app-side/**/*.js",
+    "setting/**/*.js",
+    "utils/**/*.js"
+  ]
+}

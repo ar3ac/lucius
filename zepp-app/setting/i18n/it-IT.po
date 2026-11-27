@@ -1,0 +1,23 @@
+msgid "serverSection"
+msgstr "Server Lucius (LAN)"
+
+msgid "serverUrlLabel"
+msgstr "URL Server"
+
+msgid "tokenLabel"
+msgstr "PIN o API Token"
+
+msgid "tokenPlaceholder"
+msgstr "Inserisci LUCIUS_PIN o LUCIUS_API_TOKEN"
+
+msgid "testConnection"
+msgstr "Test Connessione"
+
+msgid "activitySection"
+msgstr "Ultima Attività"
+
+msgid "noActivityYet"
+msgstr "Nessun comando eseguito."
+
+msgid "lanHint"
+msgstr "Pensato per reti locali fidate (es. http://192.168.1.84:8000). Assicurati che il telefono sia sulla stessa Wi-Fi LAN."
