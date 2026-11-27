@@ -7,6 +7,7 @@
 **Lucius is a self-hosted web dashboard that lets you run your custom shell commands on any Linux machine — directly from your phone or browser. No SSH. No terminal. Just tap.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/ar3ac)
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=FastAPI&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
@@ -49,6 +50,7 @@ You have a Raspberry Pi, a home server, or a VPS. You need to restart a service,
 - ⚡ **Real-time execution (WebSockets)** — stream command output line-by-line as it happens, exactly like a real terminal
 - 📖 **Execution History & Logs** — keep track of who ran what and when, with a dedicated `/logs` page showing the last 50 commands and their output
 - 🛡️ **Secure by design** — PIN auth + strict command whitelist (no shell injection possible)
+- 🔌 **Lightweight REST API** — minimal JSON endpoints (`GET /api/commands`, `POST /api/run/{command}`) originally added to power a **Zepp OS smartwatch companion app**, and intentionally kept generic for webhooks, Home Assistant, scripts, and other external integrations
 - ⚙️ **Web-based management** — add, edit, delete, and reorder commands from the UI, no config files to edit
 - ↕️ **Custom command ordering** — reorder commands via drag-and-drop or one-tap Up/Down arrows to prioritize your most frequent actions
 - 🖥️ **Custom server name** — label each machine so you always know what you're controlling
@@ -108,6 +110,32 @@ Since Lucius is often used on local networks without HTTPS, browsers might hide 
 | Pull latest code       | `cd /var/www/myapp && git pull`                |
 | Clear system cache     | `sudo sync && sudo sysctl -w vm.drop_caches=3` |
 | Suspend remote machine | `ssh user@desktop systemctl suspend`           |
+
+---
+
+## 🔌 Lightweight REST API (Zepp OS & External Integrations)
+
+To keep Lucius simple while enabling headless clients — starting with a **Zepp OS smartwatch companion app**, as well as webhooks, Home Assistant, Shortcuts, or custom scripts — Lucius exposes two minimal JSON endpoints alongside the web UI:
+
+- **`GET /api/commands`** — returns `server_name` and the ordered list of enabled whitelisted commands (`name`, `confirm`).
+- **`POST /api/run/{command}`** — executes an enabled whitelisted command (`shell=False`, 60s timeout), records it in `/logs`, and returns `{ "ok", "command", "exit_code", "output" }`.
+
+### Authentication
+
+Pass your token using either `Authorization: Bearer <token>` or `X-Lucius-Token: <token>`.
+
+- By default, the API accepts your existing `LUCIUS_PIN` (no extra setup needed).
+- Optionally, define a dedicated `LUCIUS_API_TOKEN` in `.env` to keep API clients separate from your web PIN.
+
+```bash
+# List enabled commands
+curl -H "Authorization: Bearer YOUR_TOKEN_OR_PIN" \
+  http://<your-server-ip>:8000/api/commands
+
+# Trigger a whitelisted command
+curl -X POST -H "Authorization: Bearer YOUR_TOKEN_OR_PIN" \
+  http://<your-server-ip>:8000/api/run/uptime
+```
 
 ---
 

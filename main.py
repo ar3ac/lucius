@@ -10,9 +10,9 @@ from fastapi import (
 )
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from dotenv import load_dotenv
-import subprocess, json, re, os, shlex, asyncio, secrets, time
+import subprocess, json, re, os, shlex, asyncio, secrets, time, hmac
 from datetime import datetime
 
 load_dotenv()
@@ -21,6 +21,8 @@ if not LUCIUS_PIN:
     raise ValueError(
         "CRITICAL: LUCIUS_PIN environment variable is not set. Refusing to start."
     )
+# Optional dedicated token for headless/API clients (Zepp OS, webhooks, scripts); falls back to LUCIUS_PIN
+LUCIUS_API_TOKEN = os.getenv("LUCIUS_API_TOKEN") or LUCIUS_PIN
 SESSION_TOKEN = secrets.token_urlsafe(32)
 
 app = FastAPI()
@@ -28,12 +30,44 @@ app = FastAPI()
 
 @app.exception_handler(401)
 async def custom_401_handler(request: Request, exc: HTTPException):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
     return RedirectResponse(url="/login", status_code=303)
 
 
 def check_auth(request: Request):
     if request.cookies.get("lucius_auth") != SESSION_TOKEN:
         raise HTTPException(status_code=401)
+
+
+def check_api_auth(request: Request):
+    global FAILED_ATTEMPTS, LAST_FAILED_TIME
+
+    if request.cookies.get("lucius_auth") == SESSION_TOKEN:
+        return
+
+    if FAILED_ATTEMPTS >= 5:
+        if time.time() - LAST_FAILED_TIME < 60:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed attempts. Please wait 60 seconds.",
+            )
+        FAILED_ATTEMPTS = 0
+
+    auth_header = request.headers.get("Authorization", "")
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    elif request.headers.get("X-Lucius-Token"):
+        token = request.headers.get("X-Lucius-Token", "").strip()
+
+    if token and hmac.compare_digest(token, LUCIUS_API_TOKEN):
+        FAILED_ATTEMPTS = 0
+        return
+
+    FAILED_ATTEMPTS += 1
+    LAST_FAILED_TIME = time.time()
+    raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -136,17 +170,18 @@ def login_get(request: Request):
 FAILED_ATTEMPTS = 0
 LAST_FAILED_TIME = 0
 
+
 @app.post("/login")
 def login_post(request: Request, response: Response, pin: str = Form(...)):
     global FAILED_ATTEMPTS, LAST_FAILED_TIME
-    
+
     # 60 seconds lockout after 5 failed attempts
     if FAILED_ATTEMPTS >= 5:
         if time.time() - LAST_FAILED_TIME < 60:
             return templates.TemplateResponse(
-                request=request, 
-                name="login.html", 
-                context={"error": "Too many failed attempts. Please wait 60 seconds."}
+                request=request,
+                name="login.html",
+                context={"error": "Too many failed attempts. Please wait 60 seconds."},
             )
         else:
             FAILED_ATTEMPTS = 0
@@ -158,7 +193,7 @@ def login_post(request: Request, response: Response, pin: str = Form(...)):
             key="lucius_auth", value=SESSION_TOKEN, httponly=True, max_age=86400 * 30
         )  # Expires in 30 days
         return redirect
-    
+
     FAILED_ATTEMPTS += 1
     LAST_FAILED_TIME = time.time()
     return templates.TemplateResponse(
@@ -523,6 +558,110 @@ async def reorder_commands(request: Request, _=Depends(check_auth)):
         save_commands(reordered)
 
     return RedirectResponse(url=f"/manage#cmd-{name}", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Lightweight REST API (designed for Zepp OS companion app & external clients)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/commands")
+def api_list_commands(_=Depends(check_api_auth)):
+    """Return enabled whitelisted commands in configured display order."""
+    commands_dict = load_commands()
+    items = [
+        {
+            "name": name,
+            "confirm": bool(cfg.get("confirm", False)),
+        }
+        for name, cfg in commands_dict.items()
+        if cfg.get("enabled", True)
+    ]
+    return {
+        "server_name": get_server_name(),
+        "commands": items,
+    }
+
+
+@app.post("/api/run/{command}")
+async def api_run_command(command: str, _=Depends(check_api_auth)):
+    """Execute a whitelisted, enabled command and return compact JSON output."""
+    commands_dict = load_commands()
+
+    if command not in commands_dict:
+        return JSONResponse(
+            status_code=404,
+            content={"ok": False, "detail": "Command not found"},
+        )
+
+    cmd_cfg = commands_dict[command]
+    if not cmd_cfg.get("enabled", True):
+        return JSONResponse(
+            status_code=403,
+            content={"ok": False, "detail": "Command is disabled"},
+        )
+
+    actual_cmd_string = cmd_cfg["cmd"]
+    cmd_list = shlex.split(actual_cmd_string)
+    max_api_output = 2000
+
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *cmd_list,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        try:
+            stdout_bytes, _ = await asyncio.wait_for(process.communicate(), timeout=60)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.wait()
+            err_msg = "Command timed out after 60 seconds."
+            append_log(command, actual_cmd_string, False, err_msg)
+            return JSONResponse(
+                status_code=504,
+                content={
+                    "ok": False,
+                    "command": command,
+                    "exit_code": -1,
+                    "output": err_msg,
+                },
+            )
+
+        decoded = (stdout_bytes or b"").decode("utf-8", errors="replace")
+        ok = process.returncode == 0
+        append_log(command, actual_cmd_string, ok, decoded)
+
+        return {
+            "ok": ok,
+            "command": command,
+            "exit_code": process.returncode,
+            "output": decoded[-max_api_output:].strip(),
+        }
+    except FileNotFoundError:
+        err_msg = f"Executable not found for '{cmd_list[0]}'"
+        append_log(command, actual_cmd_string, False, err_msg)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "ok": False,
+                "command": command,
+                "exit_code": -1,
+                "output": err_msg,
+            },
+        )
+    except Exception as e:
+        err_msg = str(e)
+        append_log(command, actual_cmd_string, False, err_msg)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "ok": False,
+                "command": command,
+                "exit_code": -1,
+                "output": err_msg,
+            },
+        )
 
 
 if __name__ == "__main__":
