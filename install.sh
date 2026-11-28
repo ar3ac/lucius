@@ -34,12 +34,12 @@ fi
 # Clone the repository
 if [ -d "$INSTALL_DIR" ]; then
     echo "🔄 Updating existing installation..."
-    cd $INSTALL_DIR
+    cd "$INSTALL_DIR"
     git pull
 else
     echo "📥 Cloning repository..."
-    git clone $REPO_URL $INSTALL_DIR
-    cd $INSTALL_DIR
+    git clone "$REPO_URL" "$INSTALL_DIR"
+    cd "$INSTALL_DIR"
 fi
 
 # Initialize default commands
@@ -51,6 +51,7 @@ fi
 # Setup Virtual Environment
 echo "🐍 Setting up Python Virtual Environment..."
 python3 -m venv .venv
+# shellcheck disable=SC1091
 source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -58,10 +59,26 @@ pip install -r requirements.txt
 if [ ! -f ".env" ]; then
     echo ""
     echo "🔒 Security Setup"
-    read -s -p "Enter a secure PIN to access Lucius: " LUCIUS_PIN
-    echo ""
-    echo "LUCIUS_PIN=$LUCIUS_PIN" > .env
-    echo "✅ PIN saved to .env"
+    LUCIUS_PIN=""
+    while [ -z "$LUCIUS_PIN" ]; do
+        if [ -r /dev/tty ]; then
+            read -r -s -p "Enter a secure PIN to access Lucius: " LUCIUS_PIN < /dev/tty || exit 1
+        else
+            read -r -s -p "Enter a secure PIN to access Lucius: " LUCIUS_PIN || exit 1
+        fi
+        echo ""
+        if [ -z "$LUCIUS_PIN" ]; then
+            echo "⚠️ PIN cannot be empty. Please try again."
+        fi
+    done
+    (
+        umask 077
+        touch .env
+        chmod 600 .env
+        LUCIUS_PIN="$LUCIUS_PIN" python3 -c 'import os; from dotenv import set_key; set_key(".env", "LUCIUS_PIN", os.environ["LUCIUS_PIN"])'
+    )
+    chmod 600 .env
+    echo "✅ PIN saved to .env (permissions: 600)"
 fi
 
 # Setup Systemd Service
@@ -70,18 +87,23 @@ SERVICE_FILE="/etc/systemd/system/lucius.service"
 
 # Use the current user if running via sudo, otherwise fallback to root
 TARGET_USER=${SUDO_USER:-root}
+if [ "$TARGET_USER" = "root" ]; then
+    echo "⚠️ Warning: Running installer directly as root. The Lucius service will run as root."
+    echo "   For better security, prefer running via 'sudo' from a regular user account."
+fi
 
 # Replace placeholders in lucius.service template
 sed -e "s|__INSTALL_DIR__|$INSTALL_DIR|g" \
     -e "s|__USER__|$TARGET_USER|g" \
-    lucius.service > $SERVICE_FILE
+    lucius.service > "$SERVICE_FILE"
 
 # Reload systemd and start service
 systemctl daemon-reload
 
 # Ensure the target user owns the installation directory for write permissions
 echo "🔑 Adjusting permissions for $TARGET_USER..."
-chown -R $TARGET_USER:$TARGET_USER $INSTALL_DIR
+chown -R "$TARGET_USER:$TARGET_USER" "$INSTALL_DIR"
+[ -f "$INSTALL_DIR/.env" ] && chmod 600 "$INSTALL_DIR/.env"
 
 systemctl enable lucius
 systemctl restart lucius

@@ -7,5 +7,7 @@ todo.md
 TODO.md
 commands.json
 settings.json
+history.json
+*.bak
 zepp-app/node_modules/
 zepp-app/dist/

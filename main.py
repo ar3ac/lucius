@@ -1,19 +1,30 @@
+from collections import deque
+from datetime import datetime
+from urllib.parse import urlparse
+import asyncio
+import hmac
+import json
+import os
+import re
+import secrets
+import shlex
+import subprocess
+import threading
+import time
+
+from dotenv import load_dotenv
 from fastapi import (
-    FastAPI,
-    Request,
-    Form,
     Depends,
+    FastAPI,
+    Form,
     HTTPException,
+    Request,
     Response,
     WebSocket,
-    WebSocketDisconnect,
 )
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from dotenv import load_dotenv
-import subprocess, json, re, os, shlex, asyncio, secrets, time, hmac
-from datetime import datetime
+from fastapi.templating import Jinja2Templates
 
 load_dotenv()
 LUCIUS_PIN = os.getenv("LUCIUS_PIN")
@@ -23,9 +34,156 @@ if not LUCIUS_PIN:
     )
 # Optional dedicated token for headless/API clients (Zepp OS, webhooks, scripts); falls back to LUCIUS_PIN
 LUCIUS_API_TOKEN = os.getenv("LUCIUS_API_TOKEN") or LUCIUS_PIN
-SESSION_TOKEN = secrets.token_urlsafe(32)
+ENABLE_DOCS = os.getenv("LUCIUS_ENABLE_DOCS", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
-app = FastAPI()
+MAX_SESSIONS = 20
+ACTIVE_SESSIONS: deque[str] = deque(maxlen=MAX_SESSIONS)
+AUTH_LOCK = threading.Lock()
+FAILED_ATTEMPTS = 0
+LAST_FAILED_TIME = 0.0
+MAX_FAILED_ATTEMPTS = 5
+LOCKOUT_SECONDS = 60
+
+app = FastAPI(
+    docs_url="/docs" if ENABLE_DOCS else None,
+    redoc_url="/redoc" if ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_DOCS else None,
+)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
+
+def _normalize_host(netloc: str, scheme: str = "") -> str:
+    netloc = (netloc or "").strip().lower()
+    if scheme == "http" and netloc.endswith(":80"):
+        netloc = netloc[:-3]
+    elif scheme == "https" and netloc.endswith(":443"):
+        netloc = netloc[:-4]
+    return netloc
+
+
+def _expected_hosts(headers) -> set[str]:
+    hosts: set[str] = set()
+    for header_name in ("host", "x-forwarded-host"):
+        raw = headers.get(header_name, "")
+        if raw:
+            first = raw.split(",")[0].strip().lower()
+            hosts.add(first)
+            hosts.add(_normalize_host(first, "http"))
+            hosts.add(_normalize_host(first, "https"))
+    return {h for h in hosts if h}
+
+
+def is_same_origin(headers, require_origin: bool = False) -> bool:
+    """Validate browser Origin/Referer/Sec-Fetch-Site headers against Host to prevent CSRF & CSWSH."""
+    expected = _expected_hosts(headers)
+    if not expected:
+        return not require_origin
+
+    sec_fetch_site = headers.get("sec-fetch-site", "").strip().lower()
+    if sec_fetch_site == "cross-site":
+        return False
+
+    origin = headers.get("origin", "").strip()
+    if origin:
+        if origin == "null":
+            return False
+        parsed = urlparse(origin)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return False
+        return _normalize_host(parsed.netloc, parsed.scheme) in expected
+
+    if require_origin:
+        return False
+
+    referer = headers.get("referer", "").strip()
+    if referer:
+        parsed = urlparse(referer)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return False
+        return _normalize_host(parsed.netloc, parsed.scheme) in expected
+
+    return True
+
+
+def is_https_request(request: Request) -> bool:
+    forwarded_proto = (
+        request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    )
+    return request.url.scheme == "https" or forwarded_proto == "https"
+
+
+def create_session() -> str:
+    token = secrets.token_urlsafe(32)
+    with AUTH_LOCK:
+        ACTIVE_SESSIONS.append(token)
+    return token
+
+
+def is_valid_session(cookie_val: str | None) -> bool:
+    if not cookie_val:
+        return False
+    with AUTH_LOCK:
+        tokens = list(ACTIVE_SESSIONS)
+    matched = False
+    for token in tokens:
+        if hmac.compare_digest(cookie_val, token):
+            matched = True
+    return matched
+
+
+def revoke_session(cookie_val: str | None) -> None:
+    if not cookie_val:
+        return
+    with AUTH_LOCK:
+        for token in list(ACTIVE_SESSIONS):
+            if hmac.compare_digest(cookie_val, token):
+                ACTIVE_SESSIONS.remove(token)
+                break
+
+
+def is_locked_out() -> bool:
+    global FAILED_ATTEMPTS
+    with AUTH_LOCK:
+        if FAILED_ATTEMPTS >= MAX_FAILED_ATTEMPTS:
+            if time.time() - LAST_FAILED_TIME < LOCKOUT_SECONDS:
+                return True
+            FAILED_ATTEMPTS = 0
+        return False
+
+
+def record_auth_failure() -> None:
+    global FAILED_ATTEMPTS, LAST_FAILED_TIME
+    with AUTH_LOCK:
+        FAILED_ATTEMPTS += 1
+        LAST_FAILED_TIME = time.time()
+
+
+def reset_auth_failures() -> None:
+    global FAILED_ATTEMPTS
+    with AUTH_LOCK:
+        FAILED_ATTEMPTS = 0
+
+
+def parse_command_args(cmd_string: str) -> list[str]:
+    try:
+        cmd_list = shlex.split(cmd_string)
+    except ValueError as exc:
+        raise ValueError(f"Invalid command syntax: {exc}") from exc
+    if not cmd_list:
+        raise ValueError("Command cannot be empty.")
+    return cmd_list
 
 
 @app.exception_handler(401)
@@ -36,23 +194,25 @@ async def custom_401_handler(request: Request, exc: HTTPException):
 
 
 def check_auth(request: Request):
-    if request.cookies.get("lucius_auth") != SESSION_TOKEN:
+    if not is_valid_session(request.cookies.get("lucius_auth")):
         raise HTTPException(status_code=401)
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        if not is_same_origin(request.headers):
+            raise HTTPException(status_code=403, detail="Forbidden: invalid origin")
 
 
 def check_api_auth(request: Request):
-    global FAILED_ATTEMPTS, LAST_FAILED_TIME
-
-    if request.cookies.get("lucius_auth") == SESSION_TOKEN:
+    if is_valid_session(request.cookies.get("lucius_auth")):
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            if not is_same_origin(request.headers):
+                raise HTTPException(status_code=403, detail="Forbidden: invalid origin")
         return
 
-    if FAILED_ATTEMPTS >= 5:
-        if time.time() - LAST_FAILED_TIME < 60:
-            raise HTTPException(
-                status_code=429,
-                detail="Too many failed attempts. Please wait 60 seconds.",
-            )
-        FAILED_ATTEMPTS = 0
+    if is_locked_out():
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed attempts. Please wait 60 seconds.",
+        )
 
     auth_header = request.headers.get("Authorization", "")
     token = ""
@@ -62,11 +222,10 @@ def check_api_auth(request: Request):
         token = request.headers.get("X-Lucius-Token", "").strip()
 
     if token and hmac.compare_digest(token, LUCIUS_API_TOKEN):
-        FAILED_ATTEMPTS = 0
+        reset_auth_failures()
         return
 
-    FAILED_ATTEMPTS += 1
-    LAST_FAILED_TIME = time.time()
+    record_auth_failure()
     raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -76,9 +235,7 @@ templates = Jinja2Templates(directory="templates")
 
 @app.get("/sw.js")
 def service_worker():
-    return Response(
-        content=open("static/sw.js", "r").read(), media_type="application/javascript"
-    )
+    return FileResponse("static/sw.js", media_type="application/javascript")
 
 
 SETTINGS_FILE = "settings.json"
@@ -90,7 +247,7 @@ def load_settings():
     try:
         with open(SETTINGS_FILE, "r") as f:
             return json.load(f)
-    except:
+    except Exception:
         return {"server_name": "Lucius"}
 
 
@@ -139,7 +296,7 @@ def append_log(command_name, cmd_string, success, output):
         try:
             with open(LOGS_FILE, "r") as f:
                 logs = json.load(f)
-        except:
+        except Exception:
             pass
 
     log_entry = {
@@ -158,7 +315,11 @@ def append_log(command_name, cmd_string, success, output):
     try:
         with open(LOGS_FILE, "w") as f:
             json.dump(logs, f, indent=4)
-    except:
+        try:
+            os.chmod(LOGS_FILE, 0o600)
+        except OSError:
+            pass
+    except Exception:
         pass
 
 
@@ -167,44 +328,55 @@ def login_get(request: Request):
     return templates.TemplateResponse(request=request, name="login.html")
 
 
-FAILED_ATTEMPTS = 0
-LAST_FAILED_TIME = 0
-
-
 @app.post("/login")
 def login_post(request: Request, response: Response, pin: str = Form(...)):
-    global FAILED_ATTEMPTS, LAST_FAILED_TIME
+    if not is_same_origin(request.headers):
+        raise HTTPException(status_code=403, detail="Forbidden: invalid origin")
 
     # 60 seconds lockout after 5 failed attempts
-    if FAILED_ATTEMPTS >= 5:
-        if time.time() - LAST_FAILED_TIME < 60:
-            return templates.TemplateResponse(
-                request=request,
-                name="login.html",
-                context={"error": "Too many failed attempts. Please wait 60 seconds."},
-            )
-        else:
-            FAILED_ATTEMPTS = 0
+    if is_locked_out():
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": "Too many failed attempts. Please wait 60 seconds."},
+            status_code=429,
+        )
 
-    if pin == LUCIUS_PIN:
-        FAILED_ATTEMPTS = 0
+    if hmac.compare_digest(pin, LUCIUS_PIN):
+        reset_auth_failures()
+        session_token = create_session()
         redirect = RedirectResponse(url="/", status_code=303)
         redirect.set_cookie(
-            key="lucius_auth", value=SESSION_TOKEN, httponly=True, max_age=86400 * 30
+            key="lucius_auth",
+            value=session_token,
+            httponly=True,
+            samesite="lax",
+            secure=is_https_request(request),
+            max_age=86400 * 30,
         )  # Expires in 30 days
         return redirect
 
-    FAILED_ATTEMPTS += 1
-    LAST_FAILED_TIME = time.time()
+    record_auth_failure()
     return templates.TemplateResponse(
-        request=request, name="login.html", context={"error": "Incorrect PIN"}
+        request=request,
+        name="login.html",
+        context={"error": "Incorrect PIN"},
+        status_code=401,
     )
 
 
-@app.get("/logout")
-def logout():
+@app.post("/logout")
+def logout(request: Request):
+    if not is_same_origin(request.headers):
+        raise HTTPException(status_code=403, detail="Forbidden: invalid origin")
+    revoke_session(request.cookies.get("lucius_auth"))
     redirect = RedirectResponse(url="/login", status_code=303)
-    redirect.delete_cookie("lucius_auth")
+    redirect.delete_cookie(
+        "lucius_auth",
+        httponly=True,
+        samesite="lax",
+        secure=is_https_request(request),
+    )
     return redirect
 
 
@@ -229,7 +401,7 @@ def view_logs(request: Request, _=Depends(check_auth)):
         try:
             with open(LOGS_FILE, "r") as f:
                 logs = json.load(f)
-        except:
+        except Exception:
             pass
     return templates.TemplateResponse(
         request=request,
@@ -257,14 +429,16 @@ def update_settings(
             )
         return RedirectResponse(url="/manage", status_code=303)
     except Exception as e:
+        print(f"Error updating settings: {e}")
         return templates.TemplateResponse(
             request=request,
             name="manage.html",
             context={
                 "commands": load_commands(),
-                "error": f"Internal Error: {str(e)}",
+                "error": "Internal Error: Could not update settings.",
                 "server_name": get_server_name(),
             },
+            status_code=500,
         )
 
 
@@ -293,11 +467,40 @@ def run_command(request: Request, command: str = Form(...), _=Depends(check_auth
                 "commands": commands_dict,
                 "server_name": get_server_name(),
             },
+            status_code=404,
+        )
+
+    cmd_cfg = commands_dict[command]
+    if not cmd_cfg.get("enabled", True):
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={
+                "output": None,
+                "error": "Security Error: Command is disabled.",
+                "commands": commands_dict,
+                "server_name": get_server_name(),
+            },
+            status_code=403,
         )
 
     # 2. Get the actual command string and split it safely
-    actual_cmd_string = commands_dict[command]["cmd"]
-    cmd_list = shlex.split(actual_cmd_string)
+    actual_cmd_string = cmd_cfg["cmd"]
+    try:
+        cmd_list = parse_command_args(actual_cmd_string)
+    except ValueError as e:
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={
+                "output": None,
+                "error": f"Error: {e}",
+                "commands": commands_dict,
+                "server_name": get_server_name(),
+            },
+            status_code=400,
+        )
+
     print(f"Running command: {cmd_list}")
 
     output = None
@@ -312,14 +515,23 @@ def run_command(request: Request, command: str = Form(...), _=Depends(check_auth
             timeout=60,
         )
         output = result.stdout
+        append_log(command, actual_cmd_string, True, output or "")
     except subprocess.CalledProcessError as e:
         output = e.stdout
         error = e.stderr
+        append_log(
+            command,
+            actual_cmd_string,
+            False,
+            f"{output or ''}{error or ''}",
+        )
     except subprocess.TimeoutExpired:
         error = "Error: Command timed out after 60 seconds. (Is it waiting for a sudo password?)"
+        append_log(command, actual_cmd_string, False, error)
     except FileNotFoundError:
         # Handle the case where the executable (e.g., 'uptime') is not found in the system
         error = f"Error: Executable not found for '{cmd_list[0]}'"
+        append_log(command, actual_cmd_string, False, error)
 
     return templates.TemplateResponse(
         request=request,
@@ -335,20 +547,36 @@ def run_command(request: Request, command: str = Form(...), _=Depends(check_auth
 
 @app.websocket("/ws/run/{command}")
 async def websocket_run(websocket: WebSocket, command: str):
-    await websocket.accept()
-    if websocket.cookies.get("lucius_auth") != SESSION_TOKEN:
-        await websocket.send_text("Error: Unauthorized")
-        await websocket.close()
+    # Prevent Cross-Site WebSocket Hijacking (CSWSH) and unauthenticated handshakes
+    if not is_same_origin(websocket.headers, require_origin=True):
+        await websocket.close(code=1008)
         return
+
+    if not is_valid_session(websocket.cookies.get("lucius_auth")):
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
 
     commands_dict = load_commands()
     if command not in commands_dict:
         await websocket.send_text("Security Error: Unauthorized command.")
-        await websocket.close()
+        await websocket.close(code=1008)
         return
 
-    actual_cmd_string = commands_dict[command]["cmd"]
-    cmd_list = shlex.split(actual_cmd_string)
+    cmd_cfg = commands_dict[command]
+    if not cmd_cfg.get("enabled", True):
+        await websocket.send_text("Security Error: Command is disabled.")
+        await websocket.close(code=1008)
+        return
+
+    actual_cmd_string = cmd_cfg["cmd"]
+    try:
+        cmd_list = parse_command_args(actual_cmd_string)
+    except ValueError as e:
+        await websocket.send_text(f"Error: {e}")
+        await websocket.close(code=1003)
+        return
 
     await websocket.send_text(f"$ {actual_cmd_string}\n")
 
@@ -381,17 +609,21 @@ async def websocket_run(websocket: WebSocket, command: str):
 
         if process.returncode == 0:
             append_log(command, actual_cmd_string, True, "".join(full_output))
-            await websocket.send_text(f"\n[Process exited with code 0]")
+            await websocket.send_text("\n[Process exited with code 0]")
         else:
             append_log(command, actual_cmd_string, False, "".join(full_output))
             await websocket.send_text(
                 f"\n[Process exited with code {process.returncode}]"
             )
 
-    except Exception as e:
-        err_msg = str(e)
+    except FileNotFoundError:
+        err_msg = f"Executable not found for '{cmd_list[0]}'"
         append_log(command, actual_cmd_string, False, err_msg)
-        await websocket.send_text(f"\nError executing command: {err_msg}")
+        await websocket.send_text(f"\nError: {err_msg}")
+    except Exception as e:
+        print(f"Error executing websocket command '{command}': {e}")
+        append_log(command, actual_cmd_string, False, str(e))
+        await websocket.send_text("\nError executing command.")
 
     await websocket.close()
 
@@ -418,11 +650,27 @@ def add_command(
                 "error": "Error: Name can only contain letters, numbers, and underscores.",
                 "server_name": get_server_name(),
             },
+            status_code=400,
+        )
+
+    # 2. Validate shell command syntax (non-empty and balanced quotes for shlex)
+    try:
+        parse_command_args(cmd)
+    except ValueError as e:
+        return templates.TemplateResponse(
+            request=request,
+            name="manage.html",
+            context={
+                "commands": load_commands(),
+                "error": f"Error: {e}",
+                "server_name": get_server_name(),
+            },
+            status_code=400,
         )
 
     commands = load_commands()
 
-    # 2. Validate name: must not already exist
+    # 3. Validate name: must not already exist
     if name in commands:
         return templates.TemplateResponse(
             request=request,
@@ -432,6 +680,7 @@ def add_command(
                 "error": f"Error: A command named '{name}' already exists.",
                 "server_name": get_server_name(),
             },
+            status_code=400,
         )
 
     # Save new command
@@ -474,6 +723,21 @@ def edit_command(
                 "error": "Error: Name can only contain letters, numbers, and underscores.",
                 "server_name": get_server_name(),
             },
+            status_code=400,
+        )
+
+    try:
+        parse_command_args(cmd)
+    except ValueError as e:
+        return templates.TemplateResponse(
+            request=request,
+            name="manage.html",
+            context={
+                "commands": load_commands(),
+                "error": f"Error: {e}",
+                "server_name": get_server_name(),
+            },
+            status_code=400,
         )
 
     commands = load_commands()
@@ -490,6 +754,7 @@ def edit_command(
                 "error": f"Error: A command named '{name}' already exists.",
                 "server_name": get_server_name(),
             },
+            status_code=400,
         )
 
     # Preserve key order while replacing old_name with name
@@ -514,7 +779,8 @@ def toggle_command(request: Request, name: str = Form(...), _=Depends(check_auth
     if name in commands:
         commands[name]["enabled"] = not commands[name].get("enabled", True)
         save_commands(commands)
-    return RedirectResponse(url=f"/manage#cmd-{name}", status_code=303)
+        return RedirectResponse(url=f"/manage#cmd-{name}", status_code=303)
+    return RedirectResponse(url="/manage", status_code=303)
 
 
 @app.post("/reorder")
@@ -539,15 +805,19 @@ async def reorder_commands(request: Request, _=Depends(check_auth)):
                 save_commands(reordered)
                 return {"status": "ok"}
         except Exception as e:
-            return {"status": "error", "message": str(e)}
-        return {"status": "bad_request"}
+            print(f"Error reordering commands: {e}")
+            return JSONResponse(
+                status_code=400,
+                content={"status": "error", "message": "Invalid reorder payload"},
+            )
+        return JSONResponse(status_code=400, content={"status": "bad_request"})
 
     # Standard Form submission (Arrow buttons)
     form = await request.form()
     name = form.get("name")
     direction = form.get("direction")
 
-    if name in keys:
+    if isinstance(name, str) and name in keys:
         idx = keys.index(name)
         if direction == "up" and idx > 0:
             keys[idx], keys[idx - 1] = keys[idx - 1], keys[idx]
@@ -556,8 +826,9 @@ async def reorder_commands(request: Request, _=Depends(check_auth)):
 
         reordered = {k: commands[k] for k in keys}
         save_commands(reordered)
+        return RedirectResponse(url=f"/manage#cmd-{name}", status_code=303)
 
-    return RedirectResponse(url=f"/manage#cmd-{name}", status_code=303)
+    return RedirectResponse(url="/manage", status_code=303)
 
 
 # ---------------------------------------------------------------------------
@@ -602,7 +873,19 @@ async def api_run_command(command: str, _=Depends(check_api_auth)):
         )
 
     actual_cmd_string = cmd_cfg["cmd"]
-    cmd_list = shlex.split(actual_cmd_string)
+    try:
+        cmd_list = parse_command_args(actual_cmd_string)
+    except ValueError as e:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "ok": False,
+                "command": command,
+                "exit_code": -1,
+                "output": str(e),
+            },
+        )
+
     max_api_output = 2000
 
     try:
@@ -651,15 +934,15 @@ async def api_run_command(command: str, _=Depends(check_api_auth)):
             },
         )
     except Exception as e:
-        err_msg = str(e)
-        append_log(command, actual_cmd_string, False, err_msg)
+        print(f"Error executing API command '{command}': {e}")
+        append_log(command, actual_cmd_string, False, str(e))
         return JSONResponse(
             status_code=500,
             content={
                 "ok": False,
                 "command": command,
                 "exit_code": -1,
-                "output": err_msg,
+                "output": "Internal error executing command.",
             },
         )
 

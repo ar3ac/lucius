@@ -116,6 +116,11 @@ h1, h2, h3 {
     background-color: var(--card-bg);
     border: 1px solid var(--border-color);
     font-family: inherit;
+    cursor: pointer;
+    line-height: 1.5;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
 }
 
 .top-bar a:hover, .top-bar button:hover {

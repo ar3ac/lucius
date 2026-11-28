@@ -96,7 +96,7 @@ AppSettingsPage({
           renderTitle(gettext('serverSection')),
           renderInput(
             gettext('serverUrlLabel'),
-            'http://192.168.1.84:8000',
+            'http://192.168.1.100:8000',
             serverUrl,
             (val) => storage.setItem(KEYS.SERVER_URL, `${val}`.trim()),
           ),

@@ -59,8 +59,8 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-luca.marrazzo@example.com (or via GitHub issues).
+reported to the project maintainer (@ar3ac) via [GitHub Issues](https://github.com/ar3ac/lucius/issues)
+or, for private/confidential matters, via a [GitHub Private Advisory](https://github.com/ar3ac/lucius/security/advisories/new).
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

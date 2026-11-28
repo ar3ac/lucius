@@ -11,7 +11,9 @@
         <div style="display: flex; gap: 0.5rem; align-items: center;">
             <a class="manage-link" href="/logs"><i class="fas fa-history"></i> Logs</a>
             <a class="manage-link" href="/manage"><i class="fas fa-cog"></i> Manage</a>
-            <a class="manage-link" href="/logout" style="color: #ef4444;"><i class="fas fa-sign-out-alt"></i></a>
+            <form action="/logout" method="post" style="margin: 0; display: inline-flex;">
+                <button type="submit" class="manage-link logout-link" title="Logout" aria-label="Logout"><i class="fas fa-sign-out-alt"></i></button>
+            </form>
         </div>
     </header>
     
@@ -139,7 +141,7 @@
 
         // Connect WebSocket
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${protocol}//${window.location.host}/ws/run/${commandName}`);
+        const ws = new WebSocket(`${protocol}//${window.location.host}/ws/run/${encodeURIComponent(commandName)}`);
 
         ws.onopen = function() {
             wsStatus.innerText = '(Running)';
@@ -170,9 +172,9 @@
     </script>
 
     <footer style="text-align: center; margin-top: 4rem; padding-bottom: 2rem; font-size: 0.85rem; color: var(--text-muted);">
-        Lucius - <a href="https://github.com/ar3ac/lucius" target="_blank" style="color: inherit; text-decoration: underline;">GitHub</a>
+        Lucius - <a href="https://github.com/ar3ac/lucius" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: underline;">GitHub</a>
         <br>
-        <a href="https://ko-fi.com/ar3ac" target="_blank" style="display: inline-block; margin-top: 0.75rem; background-color: #29abe0; color: #ffffff; padding: 0.4rem 0.8rem; border-radius: 0.5rem; font-weight: 600; text-decoration: none; font-size: 0.85rem; transition: transform 0.2s;">
+        <a href="https://ko-fi.com/ar3ac" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin-top: 0.75rem; background-color: #29abe0; color: #ffffff; padding: 0.4rem 0.8rem; border-radius: 0.5rem; font-weight: 600; text-decoration: none; font-size: 0.85rem; transition: transform 0.2s;">
             <i class="fas fa-mug-hot"></i> Support on Ko-fi
         </a>
     </footer>

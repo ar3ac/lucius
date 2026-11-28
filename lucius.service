@@ -3,7 +3,7 @@ Description=Lucius Web Controller
 After=network.target
 
 [Service]
-# REPLACE: The username that will run the tool (e.g. pi, ubuntu, ar3ac)
+# REPLACE: The username that will run the tool (e.g. pi, ubuntu)
 User=__USER__
 # REPLACE: The absolute path where the project folder is located
 WorkingDirectory=__INSTALL_DIR__

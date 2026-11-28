@@ -20,4 +20,4 @@ msgid "noActivityYet"
 msgstr "Nessun comando eseguito."
 
 msgid "lanHint"
-msgstr "Pensato per reti locali fidate (es. http://192.168.1.84:8000). Assicurati che il telefono sia sulla stessa Wi-Fi LAN."
+msgstr "Pensato per reti locali fidate (es. http://192.168.1.100:8000). Assicurati che il telefono sia sulla stessa Wi-Fi LAN."

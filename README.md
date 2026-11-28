@@ -87,7 +87,7 @@ Since Lucius is often used on local networks without HTTPS, browsers might hide 
 
 **🍏 iOS (iPhone / iPad)**
 
-1. Open **Safari** and navigate to your Lucius dashboard (e.g., `http://192.168.1.84:8000`).
+1. Open **Safari** and navigate to your Lucius dashboard (e.g., `http://192.168.1.100:8000`).
 2. Tap the **Share** button (the square with an upward arrow at the bottom).
 3. Scroll down and tap **"Add to Home Screen"**.
 4. Tap **Add**. Lucius will now behave like a native app!
@@ -177,11 +177,13 @@ Cleanly removes the service, files, and all traces. Zero leftovers.
 
 ## 🔒 Security
 
-Lucius is designed for **trusted LAN use**. It is **not** recommended to expose it directly to the public internet without additional protection.
+Lucius is designed for **trusted LAN use**. It is **not** recommended to expose it directly to the public internet without additional protection (such as a reverse proxy with HTTPS or a VPN like Tailscale/WireGuard).
 
-- Access is protected by a PIN stored in the `.env` file (must be located in the project root folder)
-- The backend executes **only** commands explicitly saved in the whitelist — arbitrary shell injection is impossible by design
-- **Directory Permissions**: Lucius needs write access to its folder to save `commands.json` and `settings.json`. If you install manually, ensure the user running the service owns the project folder: `sudo chown -R $USER:$USER /opt/lucius`.
+- **PIN & API Token authentication**: Protected by a mandatory `LUCIUS_PIN` (and optional `LUCIUS_API_TOKEN`) stored in `.env` with `600` file permissions, verified in constant time (`hmac.compare_digest`), with automatic 60-second brute-force lockout after 5 failed attempts
+- **Hardened web sessions & CSRF/WebSocket protection**: Per-login random `HttpOnly`, `SameSite=Lax` cookies (with `Secure` enabled automatically over HTTPS), server-side session revocation on `POST /logout`, `Origin` validation on state-changing requests and WebSocket handshakes, and security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`)
+- **Strict command whitelist**: The backend executes **only** enabled commands explicitly saved in `commands.json` using `shell=False` — arbitrary shell injection is impossible by design
+- **Minimal attack surface**: FastAPI `/docs`, `/redoc`, and `/openapi.json` are disabled by default (set `LUCIUS_ENABLE_DOCS=true` in `.env` only for local development), and the PWA Service Worker caches only static assets (never authenticated pages or logs)
+- **Directory Permissions**: Lucius needs write access to its folder to save `commands.json`, `settings.json`, and `history.json`. If you install manually, ensure the user running the service owns the project folder: `sudo chown -R $USER:$USER /opt/lucius` and keep `.env` readable only by that user (`chmod 600 /opt/lucius/.env`).
 
 **Using `sudo` commands?** Add a `NOPASSWD` rule in `/etc/sudoers` for the specific commands you need, otherwise Lucius will timeout waiting for a password prompt:
 
@@ -197,14 +199,17 @@ your_user ALL=(ALL) NOPASSWD: /bin/systemctl restart nginx
 
 ```
 lucius/
-├── main.py                 # FastAPI backend — routing and command execution
+├── main.py                 # FastAPI backend — auth, routing, WebSockets & REST API
 ├── templates/              # Jinja2 HTML templates
 │   ├── base.html
 │   ├── index.html          # Dashboard
+│   ├── logs.html           # Execution history
 │   ├── manage.html         # Command management UI
 │   └── login.html
 ├── static/
-│   └── style.css           # Full design system (light + dark mode)
+│   ├── style.css           # Full design system (light + dark mode)
+│   ├── manifest.json       # PWA manifest
+│   └── sw.js               # Static-assets Service Worker
 ├── zepp-app/               # Optional Zepp OS 4.x smartwatch companion (Square & Round)
 ├── lucius.service          # systemd service template
 ├── install.sh              # Universal installer
