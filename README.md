@@ -6,6 +6,7 @@
 
 **Lucius is a self-hosted web dashboard that lets you run your custom shell commands on any Linux machine — directly from your phone, browser, or Amazfit smartwatch. No SSH. No terminal. Just tap.**
 
+[![CI](https://github.com/ar3ac/lucius/actions/workflows/ci.yml/badge.svg)](https://github.com/ar3ac/lucius/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/ar3ac)
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
@@ -265,7 +266,7 @@ Cleanly removes the systemd service, `/opt/lucius`, and all traces. Zero leftove
 
 Lucius is designed for **trusted LAN use** (or access over a VPN like Tailscale/WireGuard). It is **not** recommended to expose it directly to the public internet over plain HTTP.
 
-- **PIN & API Token authentication**: Protected by a mandatory `LUCIUS_PIN` (and optional `LUCIUS_API_TOKEN`) stored in `.env` with `600` file permissions, verified in constant time (`hmac.compare_digest`), with automatic 60-second brute-force lockout after 5 failed attempts
+- **PIN & API Token authentication**: Protected by a mandatory `LUCIUS_PIN` (and optional `LUCIUS_API_TOKEN`) stored in `.env` with `600` file permissions, verified in constant time (`hmac.compare_digest`), with automatic 60-second **per-IP** brute-force lockout after 5 failed attempts (trusting `X-Forwarded-For` / `X-Real-IP` only from a local reverse proxy on `127.0.0.1` / `::1`)
 - **Hardened web sessions & CSRF/WebSocket protection**: Per-device random `HttpOnly`, `SameSite=Lax` cookies (with `Secure` enabled automatically over HTTPS / `X-Forwarded-Proto: https`), server-side session revocation on `POST /logout`, `Origin` validation on state-changing requests and WebSocket handshakes, and HTTP security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`)
 - **Strict command whitelist**: The backend executes **only** enabled commands explicitly saved in `commands.json` using `shell=False` — arbitrary shell injection is impossible by design
 - **Minimal attack surface**: FastAPI `/docs`, `/redoc`, and `/openapi.json` are disabled by default, raw shell commands are never returned by `/api/commands`, and the PWA Service Worker caches only static assets (never authenticated pages, logs, or API responses)
@@ -277,7 +278,43 @@ Lucius is designed for **trusted LAN use** (or access over a VPN like Tailscale/
 your_user ALL=(ALL) NOPASSWD: /bin/systemctl restart nginx
 ```
 
-**Want HTTPS?** Put Lucius behind a reverse proxy like [Nginx](https://nginx.org/) or [Caddy](https://caddyserver.com/) with a Let's Encrypt certificate (forwarding `Host` and `X-Forwarded-Proto: https` headers, plus WebSocket upgrade headers for `/ws/`).
+**Want HTTPS?** Put Lucius behind a reverse proxy like [Caddy](https://caddyserver.com/) or [Nginx](https://nginx.org/) with a Let's Encrypt certificate. Lucius automatically enables `Secure` cookies when `X-Forwarded-Proto: https` is present:
+
+<details>
+<summary><b>Caddy example (recommended — automatic HTTPS + WebSockets)</b></summary>
+
+```caddyfile
+lucius.yourdomain.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+</details>
+
+<details>
+<summary><b>Nginx example (with WebSocket upgrade for live logs)</b></summary>
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name lucius.yourdomain.com;
+
+    # ssl_certificate / ssl_certificate_key managed by Certbot
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+</details>
 
 Found a security vulnerability? Please report it privately via [SECURITY.md](SECURITY.md).
 
@@ -298,6 +335,8 @@ lucius/
 │   ├── style.css           # Full design system (light + dark mode)
 │   ├── manifest.json       # PWA manifest
 │   └── sw.js               # Static-assets Service Worker
+├── tests/
+│   └── test_app.py         # Security, auth, WebSocket & REST API test suite
 ├── zepp-app/               # Optional Zepp OS 4.x smartwatch companion (Square & Round)
 ├── .env.example            # Example environment configuration
 ├── commands.example.json   # Starter commands copied on first install

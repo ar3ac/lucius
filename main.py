@@ -43,8 +43,8 @@ ENABLE_DOCS = os.getenv("LUCIUS_ENABLE_DOCS", "").strip().lower() in (
 MAX_SESSIONS = 20
 ACTIVE_SESSIONS: deque[str] = deque(maxlen=MAX_SESSIONS)
 AUTH_LOCK = threading.Lock()
-FAILED_ATTEMPTS = 0
-LAST_FAILED_TIME = 0.0
+FAILED_ATTEMPTS_BY_IP: dict[str, tuple[int, float]] = {}
+MAX_TRACKED_IPS = 256
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_SECONDS = 60
 
@@ -153,27 +153,66 @@ def revoke_session(cookie_val: str | None) -> None:
                 break
 
 
-def is_locked_out() -> bool:
-    global FAILED_ATTEMPTS
+def get_client_ip(request: Request) -> str:
+    peer = request.client.host if request.client and request.client.host else "unknown"
+    # Trust proxy headers only when the direct peer is a local reverse proxy
+    if peer in ("127.0.0.1", "::1"):
+        forwarded_for = request.headers.get("x-forwarded-for", "").strip()
+        if forwarded_for:
+            return forwarded_for.split(",")[0].strip()
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
+    return peer
+
+
+def _prune_lockouts_locked(now: float) -> None:
+    expired = [
+        ip
+        for ip, (_, last_ts) in FAILED_ATTEMPTS_BY_IP.items()
+        if now - last_ts >= LOCKOUT_SECONDS
+    ]
+    for ip in expired:
+        del FAILED_ATTEMPTS_BY_IP[ip]
+    if len(FAILED_ATTEMPTS_BY_IP) > MAX_TRACKED_IPS:
+        overflow = len(FAILED_ATTEMPTS_BY_IP) - MAX_TRACKED_IPS
+        for ip, _ in sorted(FAILED_ATTEMPTS_BY_IP.items(), key=lambda kv: kv[1][1])[
+            :overflow
+        ]:
+            del FAILED_ATTEMPTS_BY_IP[ip]
+
+
+def is_locked_out(client_ip: str) -> bool:
+    now = time.time()
     with AUTH_LOCK:
-        if FAILED_ATTEMPTS >= MAX_FAILED_ATTEMPTS:
-            if time.time() - LAST_FAILED_TIME < LOCKOUT_SECONDS:
+        entry = FAILED_ATTEMPTS_BY_IP.get(client_ip)
+        if not entry:
+            return False
+        count, last_ts = entry
+        if count >= MAX_FAILED_ATTEMPTS:
+            if now - last_ts < LOCKOUT_SECONDS:
                 return True
-            FAILED_ATTEMPTS = 0
+            del FAILED_ATTEMPTS_BY_IP[client_ip]
         return False
 
 
-def record_auth_failure() -> None:
-    global FAILED_ATTEMPTS, LAST_FAILED_TIME
+def record_auth_failure(client_ip: str) -> None:
+    now = time.time()
     with AUTH_LOCK:
-        FAILED_ATTEMPTS += 1
-        LAST_FAILED_TIME = time.time()
+        count, last_ts = FAILED_ATTEMPTS_BY_IP.get(client_ip, (0, 0.0))
+        if now - last_ts >= LOCKOUT_SECONDS:
+            count = 0
+        FAILED_ATTEMPTS_BY_IP[client_ip] = (count + 1, now)
+        if len(FAILED_ATTEMPTS_BY_IP) > MAX_TRACKED_IPS:
+            _prune_lockouts_locked(now)
 
 
-def reset_auth_failures() -> None:
-    global FAILED_ATTEMPTS
+def reset_auth_failures(client_ip: str | None = None) -> None:
     with AUTH_LOCK:
-        FAILED_ATTEMPTS = 0
+        if client_ip is None:
+            FAILED_ATTEMPTS_BY_IP.clear()
+        else:
+            FAILED_ATTEMPTS_BY_IP.pop(client_ip, None)
 
 
 def parse_command_args(cmd_string: str) -> list[str]:
@@ -208,7 +247,8 @@ def check_api_auth(request: Request):
                 raise HTTPException(status_code=403, detail="Forbidden: invalid origin")
         return
 
-    if is_locked_out():
+    client_ip = get_client_ip(request)
+    if is_locked_out(client_ip):
         raise HTTPException(
             status_code=429,
             detail="Too many failed attempts. Please wait 60 seconds.",
@@ -222,10 +262,10 @@ def check_api_auth(request: Request):
         token = request.headers.get("X-Lucius-Token", "").strip()
 
     if token and hmac.compare_digest(token, LUCIUS_API_TOKEN):
-        reset_auth_failures()
+        reset_auth_failures(client_ip)
         return
 
-    record_auth_failure()
+    record_auth_failure(client_ip)
     raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -333,8 +373,9 @@ def login_post(request: Request, response: Response, pin: str = Form(...)):
     if not is_same_origin(request.headers):
         raise HTTPException(status_code=403, detail="Forbidden: invalid origin")
 
-    # 60 seconds lockout after 5 failed attempts
-    if is_locked_out():
+    client_ip = get_client_ip(request)
+    # 60 seconds per-IP lockout after 5 failed attempts
+    if is_locked_out(client_ip):
         return templates.TemplateResponse(
             request=request,
             name="login.html",
@@ -343,7 +384,7 @@ def login_post(request: Request, response: Response, pin: str = Form(...)):
         )
 
     if hmac.compare_digest(pin, LUCIUS_PIN):
-        reset_auth_failures()
+        reset_auth_failures(client_ip)
         session_token = create_session()
         redirect = RedirectResponse(url="/", status_code=303)
         redirect.set_cookie(
@@ -356,7 +397,7 @@ def login_post(request: Request, response: Response, pin: str = Form(...)):
         )  # Expires in 30 days
         return redirect
 
-    record_auth_failure()
+    record_auth_failure(client_ip)
     return templates.TemplateResponse(
         request=request,
         name="login.html",
