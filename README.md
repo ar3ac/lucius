@@ -46,19 +46,20 @@ You have a Raspberry Pi, a home server, or a VPS. You need to restart a service,
 
 ## ✨ Features
 
-- 📱 **Mobile-First & High Accessibility** — huge thumb-friendly action cards with instant visual recognition, effortless to tap even without glasses
-- 📲 **PWA Ready** — installable directly on your phone's home screen as a native-like app (no browser bars) with offline caching
-- ⚡ **Real-time execution (WebSockets)** — stream command output line-by-line as it happens, exactly like a real terminal
-- 📖 **Execution History & Logs** — keep track of who ran what and when, with a dedicated `/logs` page showing the last 50 commands and their output
-- 🛡️ **Secure by design** — PIN auth + strict command whitelist (no shell injection possible)
-- 🔌 **Lightweight REST API** — two minimal JSON endpoints (`GET /api/commands`, `POST /api/run/{command}`) for external triggers, webhooks, Home Assistant, and scripts
-- ⌚ **Optional Smartwatch Companion (`zepp-app/`)** — native **Zepp OS 4.x** app for Amazfit watches (Square & Round, tested on Amazfit Bip 6) to launch commands right from your wrist over LAN HTTP, with zero extra dependencies on the server
-- ⚙️ **Web-based management** — add, edit, delete, and reorder commands from the UI, no config files to edit
-- ↕️ **Custom command ordering** — reorder commands via drag-and-drop or one-tap Up/Down arrows to prioritize your most frequent actions
+- 📱 **Mobile-First & High Accessibility** — huge thumb-friendly action cards with automatic icons and color themes for instant visual recognition
+- 📲 **PWA Ready** — installable directly on your phone's home screen as a native-like app (no browser bars) with static-asset caching
+- ⚡ **Real-time execution (WebSockets)** — stream command output line-by-line as it happens, with a 50 KB bounded memory buffer and automatic non-JS fallback (`POST /run`)
+- 📖 **Execution History & Logs** — dedicated `/logs` page keeping the last 50 executions (Web UI, WebSocket, and REST API) in a `chmod 600` local `history.json`
+- 🛡️ **Secure by design** — mandatory PIN / dedicated API token auth, brute-force lockout, CSRF & WebSocket origin validation, and strict `shell=False` command whitelist
+- ⚠️ **Safety controls** — per-command **confirmation prompt** (on both web and smartwatch) and **enable/disable toggle**
+- 🔌 **Lightweight REST API** — two minimal JSON endpoints (`GET /api/commands`, `POST /api/run/{command}`) for external triggers, webhooks, Home Assistant, Shortcuts, and scripts
+- ⌚ **Optional Smartwatch Companion (`zepp-app/`)** — native **Zepp OS 4.x** app for Amazfit watches (Square & Round, tested on Amazfit Bip 6) to launch commands right from your wrist over LAN HTTP/HTTPS, with zero extra dependencies on the server
+- ⚙️ **Web-based management** — add, edit, enable/disable, delete, and reorder commands from `/manage`, with syntax validation before saving
+- ↕️ **Custom command ordering** — reorder commands via drag-and-drop or Up/Down arrows (order automatically syncs to both dashboard and REST API / watch)
 - 🖥️ **Custom server name** — label each machine so you always know what you're controlling
 - 🎨 **Dark / Light mode** — toggle manually from the Manage page or let it follow your system preference
-- 🌍 **Universal Linux support** — Ubuntu, Debian, Raspberry Pi OS, Fedora, Arch and any `systemd`-based distro
-- 🔄 **Zero-downtime updates** — built-in `update.sh` preserves all your configuration
+- 🌍 **Universal Linux support** — Ubuntu, Debian, Raspberry Pi OS, Fedora, Arch, and any `systemd`-based distro
+- 🔄 **One-command safe updates** — built-in `update.sh` backs up and restores your configuration and permissions automatically
 
 ---
 
@@ -72,12 +73,34 @@ curl -sSL https://raw.githubusercontent.com/ar3ac/lucius/main/install.sh | sudo 
 
 The script will automatically:
 
-1. Install Python and system dependencies
-2. Clone Lucius into `/opt/lucius`
-3. Ask you to set a secure access PIN
-4. Register and start `lucius.service` via systemd (runs on boot)
+1. Install Python, `python3-venv`, `git`, and `curl` (`apt`, `dnf`, or `pacman`)
+2. Clone Lucius into `/opt/lucius` and initialize default commands from `commands.example.json`
+3. Set up `.venv` and install Python dependencies from `requirements.txt`
+4. Prompt you for a non-empty access PIN and save it to `/opt/lucius/.env` with `600` permissions
+5. Register and start `lucius.service` via `systemd` (runs on boot on port `8000`)
 
 Then open **`http://<your-server-ip>:8000`** from any device on your network.
+
+> **Tip**: Run the installer using `sudo` from a regular user account (rather than directly as `root`) so the `lucius.service` process runs under that unprivileged user.
+
+---
+
+## ⚙️ Configuration (`.env`)
+
+Lucius loads its configuration from `.env` in the installation directory (`/opt/lucius/.env`). See [`.env.example`](.env.example) for a ready-to-copy template.
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `LUCIUS_PIN` | **Yes** | — | PIN or password required to sign in to the web UI. Lucius refuses to start if unset or empty. Also acts as fallback for REST API auth when `LUCIUS_API_TOKEN` is unset. |
+| `LUCIUS_API_TOKEN` | No | *(falls back to `LUCIUS_PIN`)* | Dedicated secret token for REST API clients (`GET /api/commands`, `POST /api/run/{command}`). When set, API endpoints accept **only** this token (and no longer accept `LUCIUS_PIN`). |
+| `LUCIUS_ENABLE_DOCS` | No | `false` | Set to `true` to enable FastAPI Swagger UI (`/docs`), ReDoc (`/redoc`), and `/openapi.json`. Keep `false` outside local development. |
+
+After modifying `/opt/lucius/.env`, always verify permissions and restart the service:
+
+```bash
+sudo chmod 600 /opt/lucius/.env
+sudo systemctl restart lucius
+```
 
 ---
 
@@ -97,47 +120,110 @@ Since Lucius is often used on local networks without HTTPS, browsers might hide 
 1. Open **Chrome** and navigate to your Lucius dashboard.
 2. Tap the **3-dot menu** in the top right corner.
 3. Select **"Add to Home screen"**.
-4. _(Optional for Power Users)_: To unlock the full offline caching without HTTPS, type `chrome://flags` in the address bar, search for **"Insecure origins treated as secure"**, enable it, and enter your server's URL. Relaunch Chrome and the native Install prompt will appear.
+4. _(Optional for Power Users)_: To unlock the native install banner over LAN HTTP, open `chrome://flags`, search for **"Insecure origins treated as secure"**, enable it, add your server's URL, and relaunch Chrome.
 
 ---
 
 ## 💡 Use Cases
 
-| What you want to do    | Example command                                |
-| ---------------------- | ---------------------------------------------- |
-| Reboot the server      | `sudo reboot`                                  |
-| Restart a service      | `sudo systemctl restart nginx`                 |
-| Check available memory | `free -h`                                      |
-| See system uptime      | `uptime -p`                                    |
-| Pull latest code       | `cd /var/www/myapp && git pull`                |
-| Clear system cache     | `sudo sync && sudo sysctl -w vm.drop_caches=3` |
-| Suspend remote machine | `ssh user@desktop systemctl suspend`           |
+| What you want to do    | Example command                                                |
+| ---------------------- | -------------------------------------------------------------- |
+| Reboot the server      | `sudo reboot`                                                  |
+| Restart a service      | `sudo systemctl restart nginx`                                 |
+| Check available memory | `free -h`                                                      |
+| See system uptime      | `uptime -p`                                                    |
+| Pull latest code       | `bash -c 'cd /var/www/myapp && git pull'`                      |
+| Clear system cache     | `bash -c 'sudo sync && sudo sysctl -w vm.drop_caches=3'`       |
+| Suspend remote machine | `ssh user@desktop systemctl suspend`                           |
+
+> **Note on shell operators (`&&`, `|`, `;`, `cd`)**: Because Lucius executes commands with `shell=False` (`shlex.split`) to prevent shell injection, compound commands or shell built-ins like `cd` must be wrapped explicitly in `bash -c '...'` (as shown above). Command names can contain letters, numbers, and underscores (`a-z`, `A-Z`, `0-9`, `_`).
 
 ---
 
 ## 🔌 Lightweight REST API (Zepp OS & External Integrations)
 
-To keep Lucius simple while enabling headless clients — starting with a **Zepp OS smartwatch companion app**, as well as webhooks, Home Assistant, Shortcuts, or custom scripts — Lucius exposes two minimal JSON endpoints alongside the web UI:
+To keep Lucius simple while enabling headless clients — starting with the **Zepp OS smartwatch companion app**, as well as webhooks, Home Assistant, Apple Shortcuts, or custom scripts — Lucius exposes two minimal JSON endpoints alongside the web UI:
 
-- **`GET /api/commands`** — returns `server_name` and the ordered list of enabled whitelisted commands (`name`, `confirm`).
-- **`POST /api/run/{command}`** — executes an enabled whitelisted command (`shell=False`, 60s timeout), records it in `/logs`, and returns `{ "ok", "command", "exit_code", "output" }`.
+- **`GET /api/commands`** — returns `server_name` and the ordered list of enabled whitelisted commands (`name`, `confirm` only — raw shell commands are never exposed by the API).
+- **`POST /api/run/{command}`** — executes an enabled whitelisted command (`shell=False`, 60s timeout), records it in `/logs`, and returns `{ "ok", "command", "exit_code", "output" }` (last 2,000 characters of combined stdout/stderr).
 
-### Authentication
+### Creating a Dedicated API Token
 
-Pass your token using either `Authorization: Bearer <token>` or `X-Lucius-Token: <token>`.
+By default, the REST API accepts your `LUCIUS_PIN` so you can test right away. For regular use with smartwatches, Home Assistant, or scripts, **creating a dedicated `LUCIUS_API_TOKEN` is strongly recommended** so you can rotate API credentials without changing your web PIN:
 
-- By default, the API accepts your existing `LUCIUS_PIN` (no extra setup needed).
-- Optionally, define a dedicated `LUCIUS_API_TOKEN` in `.env` to keep API clients separate from your web PIN.
+1. **Generate a strong random token** on your server:
+   ```bash
+   openssl rand -hex 32
+   # or, using Python:
+   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+2. **Add it to `/opt/lucius/.env`**:
+   ```bash
+   nano /opt/lucius/.env
+   ```
+   Your `.env` file should look like:
+   ```env
+   LUCIUS_PIN="your-web-pin"
+   LUCIUS_API_TOKEN="paste-your-generated-token-here"
+   ```
+3. **Lock down permissions and restart Lucius**:
+   ```bash
+   sudo chmod 600 /opt/lucius/.env
+   sudo systemctl restart lucius
+   ```
+
+> Once `LUCIUS_API_TOKEN` is defined in `.env`, the REST API accepts **only** `LUCIUS_API_TOKEN` (and no longer accepts `LUCIUS_PIN` as an API token). `LUCIUS_PIN` continues to protect the web dashboard login.
+
+### Usage Examples
+
+Pass your token using either `Authorization: Bearer <token>` or `X-Lucius-Token: <token>`:
 
 ```bash
 # List enabled commands
-curl -H "Authorization: Bearer YOUR_TOKEN_OR_PIN" \
+curl -H "Authorization: Bearer YOUR_API_TOKEN" \
   http://<your-server-ip>:8000/api/commands
+```
 
+Example response (`200 OK`):
+
+```json
+{
+  "server_name": "Raspberry Pi 4",
+  "commands": [
+    { "name": "uptime", "confirm": false },
+    { "name": "reboot", "confirm": true }
+  ]
+}
+```
+
+```bash
 # Trigger a whitelisted command
-curl -X POST -H "Authorization: Bearer YOUR_TOKEN_OR_PIN" \
+curl -X POST -H "Authorization: Bearer YOUR_API_TOKEN" \
   http://<your-server-ip>:8000/api/run/uptime
 ```
+
+Example response (`200 OK`):
+
+```json
+{
+  "ok": true,
+  "command": "uptime",
+  "exit_code": 0,
+  "output": "up 3 days, 4 hours, 12 minutes"
+}
+```
+
+### API Status Codes
+
+| Status | Meaning |
+| --- | --- |
+| `200` | Request succeeded (for `/api/run`, check `"ok"` and `"exit_code"` for command exit status) |
+| `401` | Missing or invalid token |
+| `403` | Command is disabled (or cross-origin cookie request blocked) |
+| `404` | Command not found in whitelist |
+| `429` | Brute-force lockout active (5 failed attempts → wait 60 seconds) |
+| `500` | Executable not found or internal execution error |
+| `504` | Command timed out after 60 seconds |
 
 ---
 
@@ -151,7 +237,7 @@ Lucius ships with an optional, 100% isolated **Zepp OS 4.x** companion app insid
 - **Dynamic command sync + local cache**: automatically reflects the exact enabled commands and custom order from your Lucius dashboard
 - **Native confirmation modal**: commands flagged with `confirm: true` ask for confirmation on the wrist before running
 - **Compact output & haptic feedback**: vibrates when finished and displays exit code + output tail
-- **LAN HTTP ready** & **i18n (`en-US` / `it-IT`)**
+- **LAN HTTP/HTTPS ready** & **i18n (`en-US` / `it-IT`)**
 
 👉 See [`zepp-app/README.md`](zepp-app/README.md) for the 2-minute sideload guide via Zepp Developer Mode.
 
@@ -163,7 +249,7 @@ Lucius ships with an optional, 100% isolated **Zepp OS 4.x** companion app insid
 sudo /opt/lucius/update.sh
 ```
 
-Automatically stops the service, pulls the latest version, updates dependencies, and restores your commands and settings.
+Automatically stops the service, backs up `commands.json` and `settings.json`, pulls the latest `main`, updates Python dependencies, restores your config and file permissions (`chmod 600` on `.env` and `history.json`), and restarts `lucius.service`.
 
 ## 🗑️ Uninstalling
 
@@ -171,27 +257,29 @@ Automatically stops the service, pulls the latest version, updates dependencies,
 sudo /opt/lucius/uninstall.sh
 ```
 
-Cleanly removes the service, files, and all traces. Zero leftovers.
+Cleanly removes the systemd service, `/opt/lucius`, and all traces. Zero leftovers.
 
 ---
 
 ## 🔒 Security
 
-Lucius is designed for **trusted LAN use**. It is **not** recommended to expose it directly to the public internet without additional protection (such as a reverse proxy with HTTPS or a VPN like Tailscale/WireGuard).
+Lucius is designed for **trusted LAN use** (or access over a VPN like Tailscale/WireGuard). It is **not** recommended to expose it directly to the public internet over plain HTTP.
 
 - **PIN & API Token authentication**: Protected by a mandatory `LUCIUS_PIN` (and optional `LUCIUS_API_TOKEN`) stored in `.env` with `600` file permissions, verified in constant time (`hmac.compare_digest`), with automatic 60-second brute-force lockout after 5 failed attempts
-- **Hardened web sessions & CSRF/WebSocket protection**: Per-login random `HttpOnly`, `SameSite=Lax` cookies (with `Secure` enabled automatically over HTTPS), server-side session revocation on `POST /logout`, `Origin` validation on state-changing requests and WebSocket handshakes, and security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`)
+- **Hardened web sessions & CSRF/WebSocket protection**: Per-device random `HttpOnly`, `SameSite=Lax` cookies (with `Secure` enabled automatically over HTTPS / `X-Forwarded-Proto: https`), server-side session revocation on `POST /logout`, `Origin` validation on state-changing requests and WebSocket handshakes, and HTTP security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`)
 - **Strict command whitelist**: The backend executes **only** enabled commands explicitly saved in `commands.json` using `shell=False` — arbitrary shell injection is impossible by design
-- **Minimal attack surface**: FastAPI `/docs`, `/redoc`, and `/openapi.json` are disabled by default (set `LUCIUS_ENABLE_DOCS=true` in `.env` only for local development), and the PWA Service Worker caches only static assets (never authenticated pages or logs)
-- **Directory Permissions**: Lucius needs write access to its folder to save `commands.json`, `settings.json`, and `history.json`. If you install manually, ensure the user running the service owns the project folder: `sudo chown -R $USER:$USER /opt/lucius` and keep `.env` readable only by that user (`chmod 600 /opt/lucius/.env`).
+- **Minimal attack surface**: FastAPI `/docs`, `/redoc`, and `/openapi.json` are disabled by default, raw shell commands are never returned by `/api/commands`, and the PWA Service Worker caches only static assets (never authenticated pages, logs, or API responses)
+- **Directory Permissions**: Lucius needs write access to its folder to save `commands.json`, `settings.json`, and `history.json`. If you install manually, ensure the service user owns `/opt/lucius` (`sudo chown -R $USER:$USER /opt/lucius`) and keep `.env` readable only by that user (`chmod 600 /opt/lucius/.env`).
 
-**Using `sudo` commands?** Add a `NOPASSWD` rule in `/etc/sudoers` for the specific commands you need, otherwise Lucius will timeout waiting for a password prompt:
+**Using `sudo` commands?** Add a `NOPASSWD` rule in `/etc/sudoers` (via `sudo visudo`) for the **specific** commands you need, otherwise Lucius will timeout waiting for a password prompt:
 
 ```
 your_user ALL=(ALL) NOPASSWD: /bin/systemctl restart nginx
 ```
 
-**Want HTTPS?** Put Lucius behind a reverse proxy like [Nginx](https://nginx.org/) or [Caddy](https://caddyserver.com/) with a Let's Encrypt certificate for secure remote access.
+**Want HTTPS?** Put Lucius behind a reverse proxy like [Nginx](https://nginx.org/) or [Caddy](https://caddyserver.com/) with a Let's Encrypt certificate (forwarding `Host` and `X-Forwarded-Proto: https` headers, plus WebSocket upgrade headers for `/ws/`).
+
+Found a security vulnerability? Please report it privately via [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -211,11 +299,14 @@ lucius/
 │   ├── manifest.json       # PWA manifest
 │   └── sw.js               # Static-assets Service Worker
 ├── zepp-app/               # Optional Zepp OS 4.x smartwatch companion (Square & Round)
+├── .env.example            # Example environment configuration
+├── commands.example.json   # Starter commands copied on first install
 ├── lucius.service          # systemd service template
 ├── install.sh              # Universal installer
-├── update.sh               # Safe updater (preserves your config)
+├── update.sh               # Safe updater (preserves your config & permissions)
 ├── uninstall.sh            # Clean uninstaller
-└── requirements.txt        # Minimal Python dependencies
+├── requirements.txt        # Minimal Python dependencies
+└── SECURITY.md             # Vulnerability reporting policy
 ```
 
 ---
@@ -230,7 +321,13 @@ If you find Lucius useful and want to support its development, feel free to buy 
 
 ## 🤝 Contributing
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you'd like to change.
+Pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup instructions, and please open an issue first for major changes.
+
+---
+
+## 📄 License
+
+Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.
 
 ---
 

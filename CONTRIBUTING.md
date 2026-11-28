@@ -27,8 +27,8 @@ We welcome feature requests! Please create an issue explaining:
 ## Development Setup
 If you want to modify the code locally:
 1. Clone your fork
-2. Install dependencies: `pip install -r requirements.txt`
-3. Create a `.env` file with `LUCIUS_PIN=1234`
+2. Create a virtual environment and install dependencies: `pip install -r requirements.txt`
+3. Copy `.env.example` to `.env` (`cp .env.example .env && chmod 600 .env`) and set `LUCIUS_PIN` (optionally set `LUCIUS_ENABLE_DOCS=true` to access `/docs` locally)
 4. Run the development server: `uvicorn main:app --reload`
 5. Visit `http://localhost:8000`
 

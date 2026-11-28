@@ -32,7 +32,7 @@ Minimal, on-demand **Zepp OS 4.x** companion Mini Program for **Amazfit** smartw
    npm run preview  # Compiles and renders a QR code in the terminal
    ```
 4. In the Zepp app, go to **Profile → [Your Watch] → Developer Mode → Scan** and scan the QR code.
-5. Open **Lucius → Settings** inside the Zepp app, enter your LAN URL (e.g. `http://192.168.1.100:8000`) and your `LUCIUS_PIN` (or `LUCIUS_API_TOKEN`), and tap **Test Connection**.
+5. Open **Lucius → Settings** inside the Zepp app, enter your LAN URL (e.g. `http://192.168.1.100:8000`) and your `LUCIUS_API_TOKEN` (or `LUCIUS_PIN`), and tap **Test Connection**. See [Creating a Dedicated API Token](../README.md#creating-a-dedicated-api-token) in the main README for step-by-step instructions on generating a dedicated token.
 6. Open **Lucius** on your watch and tap any command!
 
 > **Note on `appId`**: The `appId` in `zepp-app/app.json` works out of the box for personal sideloading via `zeus preview`. If you plan to publish a fork to the official Zepp App Store, replace it with your own `appId` from the Zepp Developer Console.
@@ -50,7 +50,8 @@ zepp-app/
 │   ├── result.js          # Execution view with exit code, output tail & vibration feedback
 │   └── i18n/              # en-US & it-IT watch UI translations
 ├── app-side/
-│   └── index.js           # Zepp phone-side service bridging BLE <-> Lucius REST API
+│   ├── index.js           # Zepp phone-side service bridging BLE <-> Lucius REST API
+│   └── i18n/              # en-US & it-IT app-side metadata translations
 ├── setting/
 │   ├── index.js           # Configuration & Test Connection UI inside the Zepp app
 │   └── i18n/              # en-US & it-IT phone settings translations
