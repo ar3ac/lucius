@@ -76,7 +76,7 @@ class LuciusSecurityAndApiTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.headers.get("x-content-type-options"), "nosniff")
         self.assertEqual(res.headers.get("x-frame-options"), "DENY")
-        self.assertEqual(res.headers.get("referrer-policy"), "no-referrer")
+        self.assertEqual(res.headers.get("referrer-policy"), "same-origin")
 
     def test_unauthenticated_access_blocked(self):
         client = TestClient(self.main.app)
@@ -86,6 +86,12 @@ class LuciusSecurityAndApiTests(unittest.TestCase):
             self.assertEqual(res.headers["location"], "/login")
         res = client.get("/api/commands")
         self.assertEqual(res.status_code, 401)
+
+    def test_referrer_policy_keeps_origin_on_form_posts(self):
+        # "no-referrer" makes browsers send "Origin: null" on form POSTs,
+        # which the same-origin check rejects, blocking every login.
+        res = TestClient(self.main.app).get("/login")
+        self.assertEqual(res.headers["referrer-policy"], "same-origin")
 
     def test_per_ip_lockout_and_spoof_resistance(self):
         # Direct client (peer != 127.0.0.1): spoofing X-Forwarded-For must NOT bypass lockout
